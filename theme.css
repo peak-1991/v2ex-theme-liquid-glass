@@ -1,8 +1,9 @@
 /*!
- * V2EX Theme: Liquid Glass (iOS 27 Liquid Glass)
+ * V2EX Theme: Liquid Glass
  * Pure CSS · Light & Dark Adaptive (light-dark())
- * 黄金分割折射参数 · 60° 镜面高光 · 棱镜色散边缘 · 弹簧动效
- * 设计参数参考 xiaojiaenen/liquid-glass
+ * 光学模型参考 ybouane/liquidglass 的 WebGL 着色器：
+ *   双凸斜面折射 · 色散边缘 · Fresnel 掠射反射 · 多光源 Blinn-Phong 镜面高光 · 接触阴影
+ * 纯 CSS 分层复现：backdrop 模糊采样 + 锥形棱镜边环 + 多层径向高光 + 多层内阴影
  */
 
 /* ==========================================================================
@@ -12,22 +13,23 @@
 :root:root {
   color-scheme: light dark;
 
-  /* Golden-ratio (φ ≈ 1.618) refraction & motion parameters
-     — 参考 xiaojiaenen/liquid-glass：棱镜宽度 / 玻璃厚度 / 折射倍率 / 预模糊 */
-  --vt-phi: 1.618;
-  --vt-refraction-scale: 0.618;
-  --vt-bezel-pill: 10px;
-  --vt-bezel-control: 16px;
-  --vt-bezel-card: 26px;
-  --vt-thickness-pill: 38px;
-  --vt-thickness-control: 62px;
-  --vt-thickness-card: 100px;
-  --vt-blur-pill: 0.2;
-  --vt-blur-control: 0.35;
-  --vt-blur-card: 0.5;
-  --vt-saturate: 1.3;
-  --vt-specular-angle: 60deg;
-  --vt-specular-rim: 1.5px;
+  /* Liquid-glass optical parameters
+     — 取自 ybouane/liquidglass 默认 GlassConfig：
+     refraction 0.69 / chromAberration 0.05 / edgeHighlight 0.05 / fresnel 1.0
+     specular 多光源 Blinn-Phong（L1 右下 · L2 左上 · L3 柔光 · L4 底部）
+     zRadius 40（斜面曲率） / cornerRadius 65 / shadowOpacity 0.30 / spread 10 / offsetY 1 */
+  --vt-refraction: 0.69;
+  --vt-chroma: 0.05;
+  --vt-edge-highlight: 0.05;
+  --vt-fresnel: 1;
+  --vt-specular: 0.6;
+  --vt-z-radius: 40px;
+  --vt-corner: 65px;
+  --vt-shadow-opacity: 0.3;
+  --vt-shadow-spread: 10px;
+  --vt-shadow-offset-y: 1px;
+  --vt-ior: 1.5;
+
   --vt-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --vt-spring-gentle: cubic-bezier(0.4, 0.8, 0.4, 1);
   --vt-spring-snappy: cubic-bezier(0.2, 0.9, 0.3, 1);
@@ -40,8 +42,8 @@
   --vt-aurora-4: light-dark(rgba(255, 122, 184, 0.32), rgba(255, 84, 154, 0.24));
 
   /* Glass materials (tint presets: card / control / selected / modal) */
-  --vt-glass: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.055));
-  --vt-glass-strong: light-dark(rgba(255, 255, 255, 0.72), rgba(28, 32, 48, 0.68));
+  --vt-glass: light-dark(rgba(248, 251, 255, 0.4), rgba(255, 255, 255, 0.055));
+  --vt-glass-strong: light-dark(rgba(248, 251, 255, 0.64), rgba(28, 32, 48, 0.68));
   --vt-glass-inset: light-dark(rgba(120, 136, 172, 0.12), rgba(255, 255, 255, 0.06));
   --vt-glass-fill: light-dark(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.06));
   --vt-hover: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.11));
@@ -49,18 +51,35 @@
   --vt-selected: light-dark(rgba(0, 122, 255, 0.2), rgba(10, 132, 255, 0.22));
   --vt-solid: light-dark(#f3f6fc, #131a2c);
 
-  /* Specular sheen (light source at 60°) & prism dispersion at bezel */
-  --vt-sheen-a: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.09));
-  --vt-sheen-b: light-dark(rgba(255, 255, 255, 0.26), rgba(170, 205, 255, 0.035));
-  --vt-rim-a: light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.4));
-  --vt-rim-b: light-dark(rgba(255, 255, 255, 0.46), rgba(180, 212, 255, 0.17));
-  --vt-prism-a: light-dark(rgba(120, 212, 255, 0.4), rgba(110, 200, 255, 0.18));
-  --vt-prism-b: light-dark(rgba(255, 150, 220, 0.32), rgba(255, 130, 210, 0.13));
+  /* Specular lights (Blinn-Phong) & Fresnel layers baked into gradients:
+     L1 (0.4, 0.7) → 150° 右下锐利高光 · L2 (-0.3, -0.5) → 329° 左上柔光
+     L4 (0, 0.9) → 180° 底部强高光 · L3 宽域柔光 → 215° 斜向光泽 */
+  --vt-sheen-a: light-dark(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.085));
+  --vt-sheen-b: light-dark(rgba(255, 255, 255, 0.16), rgba(170, 205, 255, 0.035));
+  --vt-spec-corner: light-dark(rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.2));
+  --vt-spec-edge: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.14));
+  --vt-spec-corner-soft: light-dark(rgba(255, 255, 255, 0.24), rgba(220, 235, 255, 0.09));
+  --vt-fresnel-wash: light-dark(rgba(255, 255, 255, 0.2), rgba(195, 222, 255, 0.1));
+  --vt-fresnel-inner: light-dark(rgba(255, 255, 255, 0.34), rgba(220, 236, 255, 0.16));
+
+  /* Chromatic aberration / prism dispersion (R 向外偏移，B 向内偏移) */
+  --vt-chroma-cool: light-dark(rgba(96, 204, 255, 0.3), rgba(96, 196, 255, 0.24));
+  --vt-chroma-warm: light-dark(rgba(255, 128, 196, 0.26), rgba(255, 118, 196, 0.2));
+
+  /* Inner-stroke rim ring stops (Fresnel + specular arcs + dispersion) */
+  --vt-rim-fresnel: light-dark(rgba(255, 255, 255, 0.82), rgba(236, 244, 255, 0.24));
+  --vt-rim-base: light-dark(rgba(255, 255, 255, 0.52), rgba(255, 255, 255, 0.18));
+  --vt-rim-bright: light-dark(rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.64));
+  --vt-rim-soft: light-dark(rgba(255, 255, 255, 0.56), rgba(220, 235, 255, 0.3));
+  --vt-rim-dim: light-dark(rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06));
+  --vt-rim-warm: light-dark(rgba(255, 146, 206, 0.5), rgba(255, 128, 200, 0.36));
+  --vt-rim-cool: light-dark(rgba(126, 214, 255, 0.58), rgba(120, 204, 255, 0.46));
 
   /* Edges, specular highlights & separators */
   --vt-edge: light-dark(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.16));
   --vt-spec-top: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.24));
   --vt-spec-bottom: light-dark(rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.05));
+  --vt-inner-shade: light-dark(rgba(26, 48, 92, 0.16), rgba(0, 4, 16, 0.42));
   --vt-line: light-dark(rgba(0, 0, 0, 0.075), rgba(255, 255, 255, 0.065));
   --vt-line-strong: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.16));
   --vt-control: light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.24));
@@ -88,16 +107,25 @@
   --vt-orange-soft: light-dark(rgba(255, 149, 0, 0.16), rgba(255, 159, 10, 0.2));
   --vt-selection: light-dark(rgba(0, 122, 255, 0.22), rgba(10, 132, 255, 0.36));
 
-  /* Elevation (soft ambient + hairline highlight) */
+  /* Elevation — reference drop shadow: outer gaussian (spread 10, opacity 0.30)
+     + tight contact shadow, offset Y 1px */
   --vt-shadow-ambient: light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.5));
   --vt-shadow-tight: light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.38));
-  --vt-shadow-glass: 0 1px 2px var(--vt-shadow-tight),
-    0 6px 16px -6px var(--vt-shadow-ambient),
-    0 24px 48px -24px var(--vt-shadow-ambient);
-  --vt-shadow-pill: 0 2px 6px var(--vt-shadow-tight),
-    0 12px 26px -12px var(--vt-shadow-ambient);
-  --vt-shadow-float: 0 4px 12px var(--vt-shadow-tight),
-    0 20px 44px -14px var(--vt-shadow-ambient);
+  --vt-shadow-contact: light-dark(
+    rgba(0, 0, 0, calc(var(--vt-shadow-opacity) * 0.37)),
+    rgba(0, 0, 0, calc(var(--vt-shadow-opacity) * 1.5))
+  );
+  --vt-shadow-glass: 0 var(--vt-shadow-offset-y) 2px var(--vt-shadow-contact),
+    0 calc(var(--vt-shadow-spread) * 0.6) calc(var(--vt-shadow-spread) * 1.4)
+      calc(var(--vt-shadow-spread) * -0.4) var(--vt-shadow-ambient),
+    0 calc(var(--vt-shadow-spread) * 1.8) calc(var(--vt-shadow-spread) * 3.6)
+      calc(var(--vt-shadow-spread) * -1.8) var(--vt-shadow-ambient);
+  --vt-shadow-pill: 0 var(--vt-shadow-offset-y) 2px var(--vt-shadow-contact),
+    0 calc(var(--vt-shadow-spread) * 0.8) calc(var(--vt-shadow-spread) * 1.8)
+      calc(var(--vt-shadow-spread) * -0.8) var(--vt-shadow-ambient);
+  --vt-shadow-float: 0 2px 3px var(--vt-shadow-contact),
+    0 10px 22px -8px var(--vt-shadow-tight),
+    0 24px 48px -18px var(--vt-shadow-ambient);
   --vt-shadow-thumb: 0 2px 5px rgba(10, 20, 40, 0.24),
     0 0 0 0.5px rgba(10, 20, 40, 0.08);
   --vt-shadow-segment: 0 1px 3px rgba(10, 20, 40, 0.12),
@@ -116,9 +144,69 @@
   --vt-radius-sm: 9px;
   --vt-radius-sheet: 22px;
   --vt-radius-pill: 999px;
-  --vt-glass-blur: blur(22px) saturate(185%);
-  --vt-glass-blur-sm: blur(14px) saturate(170%);
+  --vt-glass-blur: blur(20px) saturate(185%) brightness(1.03);
+  --vt-glass-blur-sm: blur(12px) saturate(175%) brightness(1.03);
   --vt-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+
+  /* Composed layers — every value derives from the optical parameters above */
+
+  /* Specular sheen — multi-light Blinn-Phong highlights:
+     L1 bottom-right corner · L4 bottom rim · L2 top-left corner
+     + Fresnel grazing wash + broad 215° interior sheen L3 */
+  --vt-glass-sheen:
+    radial-gradient(58% 46% at 92% 100%, var(--vt-spec-corner) 0%, transparent 62%),
+    radial-gradient(46% 30% at 50% 104%, var(--vt-spec-edge) 0%, transparent 72%),
+    radial-gradient(48% 42% at 4% -2%, var(--vt-spec-corner-soft) 0%, transparent 64%),
+    radial-gradient(125% 135% at 50% 50%, transparent 54%, var(--vt-fresnel-wash) 100%),
+    linear-gradient(215deg, var(--vt-sheen-a) 0%, transparent 34%, transparent 66%, var(--vt-sheen-b) 100%);
+
+  /* Bevel inset — inner stroke top-biased + Fresnel inner glow
+     + chromatic dispersion fringes (cool/warm) + thickness shade */
+  --vt-bevel-inset:
+    inset 0 1px 0 0 var(--vt-spec-top),
+    inset 0 -1px 0 0 var(--vt-spec-bottom),
+    inset 0 0 calc(var(--vt-fresnel) * 16px) calc(var(--vt-fresnel) * -6px)
+      var(--vt-fresnel-inner),
+    inset calc(var(--vt-chroma) * 40px) calc(var(--vt-chroma) * 40px)
+      calc(var(--vt-chroma) * 140px) calc(var(--vt-chroma) * -100px) var(--vt-chroma-cool),
+    inset calc(var(--vt-chroma) * -40px) calc(var(--vt-chroma) * -40px)
+      calc(var(--vt-chroma) * 140px) calc(var(--vt-chroma) * -100px) var(--vt-chroma-warm),
+    inset 0 calc(var(--vt-z-radius) * -0.3) calc(var(--vt-z-radius) * 0.5)
+      calc(var(--vt-z-radius) * -0.4) var(--vt-inner-shade);
+
+  --vt-bevel-inset-sm:
+    inset 0 1px 0 0 var(--vt-spec-top),
+    inset 0 -1px 0 0 var(--vt-spec-bottom),
+    inset calc(var(--vt-chroma) * 30px) calc(var(--vt-chroma) * 30px)
+      calc(var(--vt-chroma) * 100px) calc(var(--vt-chroma) * -80px) var(--vt-chroma-cool),
+    inset calc(var(--vt-chroma) * -30px) calc(var(--vt-chroma) * -30px)
+      calc(var(--vt-chroma) * 100px) calc(var(--vt-chroma) * -80px) var(--vt-chroma-warm);
+
+  /* Conic rim ring — inner stroke width from edgeHighlight (1.5px), arcs:
+     L1 148° · L4 180° · L2 329° + Fresnel top + dispersion fringes */
+  --vt-rim-width: calc(1px + var(--vt-edge-highlight) * 10px);
+  --vt-rim-ring: conic-gradient(from 0deg at 50% 50%,
+    var(--vt-rim-fresnel) 0deg,
+    var(--vt-rim-base) 14deg,
+    var(--vt-rim-warm) 34deg,
+    var(--vt-rim-base) 52deg,
+    var(--vt-rim-dim) 80deg,
+    var(--vt-rim-base) 112deg,
+    var(--vt-rim-dim) 132deg,
+    var(--vt-rim-bright) 148deg,
+    var(--vt-rim-soft) 160deg,
+    var(--vt-rim-base) 168deg,
+    var(--vt-rim-bright) 180deg,
+    var(--vt-rim-soft) 194deg,
+    var(--vt-rim-cool) 212deg,
+    var(--vt-rim-base) 228deg,
+    var(--vt-rim-dim) 258deg,
+    var(--vt-rim-base) 296deg,
+    var(--vt-rim-soft) 318deg,
+    var(--vt-rim-bright) 329deg,
+    var(--vt-rim-soft) 340deg,
+    var(--vt-rim-base) 350deg,
+    var(--vt-rim-fresnel) 360deg);
 
   --vt-logo-filter: brightness(0) invert(0.1);
 
@@ -205,17 +293,13 @@
     --vt-glass-strong: light-dark(rgba(255, 255, 255, 0.95), rgba(32, 36, 54, 0.94));
   }
 
-  /* 降级毛玻璃：135° 斜向高光 + 细噪点纹理 */
+  /* 降级毛玻璃：沿用同一套高光/掠射层 + 细噪点纹理 */
   #Wrapper .box,
-  #Top > .content {
-    background-image: linear-gradient(
-        135deg,
-        var(--vt-sheen-a) 0%,
-        transparent 30%,
-        transparent 70%,
-        var(--vt-sheen-b) 100%
-      ),
-      var(--vt-noise) !important;
+  #Top > .content,
+  #search-container #search-result,
+  .theme-menu,
+  body > .select2-container--open .select2-dropdown {
+    background-image: var(--vt-glass-sheen), var(--vt-noise) !important;
   }
 }
 
@@ -318,19 +402,10 @@ body {
   min-height: 54px;
   padding: 6px 8px 6px 20px;
   background-color: var(--vt-glass-strong) !important;
-  background-image: linear-gradient(
-    215deg,
-    var(--vt-sheen-a) 0%,
-    transparent 34%,
-    transparent 66%,
-    var(--vt-sheen-b) 100%
-  ) !important;
+  background-image: var(--vt-glass-sheen) !important;
   border: 1px solid var(--vt-edge);
   border-radius: var(--vt-radius-pill);
-  box-shadow: var(--vt-shadow-pill), inset 0 1px 0 0 var(--vt-spec-top),
-    inset 0 -1px 0 0 var(--vt-spec-bottom),
-    inset -1px 1px 0 0 var(--vt-prism-a),
-    inset 1px -1px 0 0 var(--vt-prism-b);
+  box-shadow: var(--vt-shadow-pill), var(--vt-bevel-inset);
   backdrop-filter: var(--vt-glass-blur);
   -webkit-backdrop-filter: var(--vt-glass-blur);
 }
@@ -426,8 +501,9 @@ body {
   padding: 6px;
   border-radius: var(--vt-radius-sheet);
   background-color: var(--vt-glass-strong) !important;
+  background-image: var(--vt-glass-sheen) !important;
   border: 1px solid var(--vt-edge);
-  box-shadow: var(--vt-shadow-float), inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-shadow-float), var(--vt-bevel-inset);
   backdrop-filter: var(--vt-glass-blur);
   -webkit-backdrop-filter: var(--vt-glass-blur);
   overflow: hidden;
@@ -479,12 +555,13 @@ body {
 :is(#Top, #site-header) a.top:hover {
   background-color: var(--vt-glass-fill);
   color: var(--vt-ink);
-  box-shadow: inset 0 1px 0 var(--vt-spec-top);
+  box-shadow: var(--vt-bevel-inset-sm);
   text-decoration: none;
 }
 
 :is(#Top, #site-header) a.top:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
+  box-shadow: inset 0 2px 4px var(--vt-shadow-tight);
 }
 
 /* ==========================================================================
@@ -494,24 +571,15 @@ body {
 #Wrapper .box {
   position: relative;
   background-color: var(--vt-glass);
-  background-image: linear-gradient(
-    215deg,
-    var(--vt-sheen-a) 0%,
-    transparent 34%,
-    transparent 66%,
-    var(--vt-sheen-b) 100%
-  );
+  background-image: var(--vt-glass-sheen);
   border: 1px solid var(--vt-edge);
   border-radius: var(--vt-radius);
-  box-shadow: var(--vt-shadow-glass), inset 0 1px 0 0 var(--vt-spec-top),
-    inset 0 -1px 0 0 var(--vt-spec-bottom),
-    inset -1px 1px 0 0 var(--vt-prism-a),
-    inset 1px -1px 0 0 var(--vt-prism-b);
+  box-shadow: var(--vt-shadow-glass), var(--vt-bevel-inset);
   backdrop-filter: var(--vt-glass-blur);
   -webkit-backdrop-filter: var(--vt-glass-blur);
 }
 
-/* BorderGlow 风格的角度光边：高光弧汇聚在 60° 光源方向的右上角 */
+/* 锥形棱镜边环（conic rim ring）：内描边高光 + 多光源弧 + 色散边缘 */
 #Wrapper .box::before,
 #Top > .content::before,
 .theme-menu::before,
@@ -521,32 +589,22 @@ body > .select2-container--open .select2-dropdown::before {
   position: absolute;
   inset: 0;
   z-index: 3;
-  padding: 1px;
+  padding: var(--vt-rim-width);
   border-radius: inherit;
   pointer-events: none;
-  background: conic-gradient(
-    from 0deg at 50% 50%,
-    transparent 0deg,
-    var(--vt-rim-a) 20deg,
-    var(--vt-rim-a) 36deg,
-    transparent 70deg,
-    transparent 190deg,
-    var(--vt-rim-b) 204deg,
-    var(--vt-rim-b) 218deg,
-    transparent 250deg
-  );
+  background: var(--vt-rim-ring);
   -webkit-mask: linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
-  opacity: 0.85;
+  opacity: 0.9;
   transition: opacity 0.3s var(--vt-spring-gentle), filter 0.3s ease;
 }
 
 #Wrapper .box:hover::before {
   opacity: 1;
-  filter: brightness(1.1);
+  filter: brightness(1.12) saturate(1.15);
 }
 
 #Wrapper .box:empty,
@@ -673,8 +731,9 @@ body > .select2-container--open .select2-dropdown::before {
   padding: 6px;
   border-radius: var(--vt-radius-sheet);
   background-color: var(--vt-glass-strong);
+  background-image: var(--vt-glass-sheen);
   border: 1px solid var(--vt-edge);
-  box-shadow: var(--vt-shadow-float), inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-shadow-float), var(--vt-bevel-inset);
   backdrop-filter: var(--vt-glass-blur);
   -webkit-backdrop-filter: var(--vt-glass-blur);
 }
@@ -735,11 +794,13 @@ body > .select2-container--open .select2-dropdown::before {
 #Wrapper :is(#Tabs, .cell) > a.tab:hover {
   background-color: var(--vt-glass-fill);
   color: var(--vt-ink);
+  box-shadow: var(--vt-bevel-inset-sm);
   text-decoration: none;
 }
 
 #Wrapper :is(#Tabs, .cell) > a.tab:active {
   transform: scale(0.96);
+  box-shadow: inset 0 2px 4px var(--vt-shadow-tight);
 }
 
 #Wrapper :is(#Tabs, .cell) > a.tab_current:any-link {
@@ -878,6 +939,7 @@ body > .select2-container--open .select2-dropdown::before {
   font-weight: 500;
   line-height: 1.45;
   text-decoration: none;
+  box-shadow: var(--vt-bevel-inset-sm);
   transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
@@ -904,7 +966,7 @@ body > .select2-container--open .select2-dropdown::before {
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
-  box-shadow: inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-bevel-inset-sm);
   transition: background-color 0.2s var(--vt-spring-gentle), color 0.16s ease,
     box-shadow 0.2s ease, transform 0.2s var(--vt-spring);
 }
@@ -1056,6 +1118,7 @@ body > .select2-container--open .select2-dropdown::before {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
+  box-shadow: var(--vt-bevel-inset-sm);
   transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
@@ -1222,7 +1285,7 @@ body > .select2-container--open .select2-dropdown::before {
   line-height: 1.25;
   text-shadow: none;
   text-decoration: none;
-  box-shadow: inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-bevel-inset-sm);
   transition: background-color 0.22s var(--vt-spring-gentle),
     border-color 0.2s ease, color 0.18s ease, box-shadow 0.22s ease,
     transform 0.22s var(--vt-spring);
@@ -1233,11 +1296,13 @@ body > .select2-container--open .select2-dropdown::before {
   border-color: transparent;
   color: var(--vt-accent);
   transform: translateY(-0.5px);
+  box-shadow: var(--vt-shadow-pill), var(--vt-bevel-inset-sm);
   text-decoration: none;
 }
 
 #Wrapper a.tb:active {
   transform: scale(0.97);
+  box-shadow: inset 0 2px 4px var(--vt-shadow-tight);
 }
 
 /* Pagination */
@@ -1261,6 +1326,7 @@ body > .select2-container--open .select2-dropdown::before {
   background-color: var(--vt-glass-fill);
   border: 1px solid var(--vt-edge);
   color: var(--vt-ink-secondary);
+  box-shadow: var(--vt-bevel-inset-sm);
 }
 
 #Wrapper .page_normal:hover {
@@ -1424,7 +1490,7 @@ a.reply-strip:hover {
   border-radius: var(--vt-radius-ctl);
   border-color: var(--vt-line);
   background-color: var(--vt-glass-fill);
-  box-shadow: inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-bevel-inset-sm);
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
@@ -1555,7 +1621,7 @@ a.reply-strip:hover {
   background-color: var(--vt-selected);
   color: var(--vt-ink);
   font-weight: 600;
-  box-shadow: var(--vt-shadow-segment), inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-shadow-segment), var(--vt-bevel-inset-sm);
 }
 
 #Wrapper .radio-group > input[type="radio"]:focus-visible + label {
@@ -1634,9 +1700,10 @@ a.reply-strip:hover {
 body > .select2-container--open .select2-dropdown {
   position: relative;
   background-color: var(--vt-glass-strong);
+  background-image: var(--vt-glass-sheen);
   border: 1px solid var(--vt-edge);
   border-radius: var(--vt-radius-sheet);
-  box-shadow: var(--vt-shadow-float), inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-shadow-float), var(--vt-bevel-inset);
   backdrop-filter: var(--vt-glass-blur);
   -webkit-backdrop-filter: var(--vt-glass-blur);
   overflow: hidden;
@@ -1677,7 +1744,7 @@ body > .select2-container--open .select2-results__option--highlighted[aria-selec
   padding: 8px 18px;
   border-radius: var(--vt-radius-pill);
   background: var(--vt-glass-fill) !important;
-  background-image: none !important;
+  background-image: var(--vt-glass-sheen) !important;
   border: 1px solid var(--vt-edge) !important;
   color: var(--vt-ink) !important;
   font-family: var(--vt-sans);
@@ -1685,7 +1752,7 @@ body > .select2-container--open .select2-results__option--highlighted[aria-selec
   font-weight: 500;
   line-height: 1.3;
   text-shadow: none !important;
-  box-shadow: inset 0 1px 0 0 var(--vt-spec-top), 0 1px 2px var(--vt-shadow-tight) !important;
+  box-shadow: var(--vt-shadow-pill), var(--vt-bevel-inset-sm) !important;
   cursor: pointer;
   transition: background-color 0.25s var(--vt-spring-gentle),
     border-color 0.25s ease, box-shadow 0.3s var(--vt-spring-gentle),
@@ -1694,16 +1761,20 @@ body > .select2-container--open .select2-results__option--highlighted[aria-selec
 
 :is(#Wrapper, #Top, #site-header, #Bottom) .super.button:hover {
   background: var(--vt-glass-strong) !important;
+  background-image: var(--vt-glass-sheen) !important;
   border-color: var(--vt-control) !important;
-  box-shadow: inset 0 1px 0 0 var(--vt-spec-top), 0 4px 12px var(--vt-shadow-tight) !important;
+  box-shadow: var(--vt-shadow-float), var(--vt-bevel-inset-sm) !important;
   transform: translateY(-0.5px);
-  filter: brightness(1.03);
+  filter: brightness(1.05);
   text-decoration: none;
 }
 
+/* button mode（参考 lib）：按下时压平斜面并加深内阴影 */
 :is(#Wrapper, #Top, #site-header, #Bottom) .super.button:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
   filter: brightness(0.97);
+  box-shadow: inset 0 2px 5px var(--vt-shadow-tight),
+    0 1px 1px var(--vt-shadow-tight) !important;
 }
 
 :is(#Wrapper, #Top, #site-header, #Bottom) .super.button.disable_now {
@@ -1768,10 +1839,11 @@ button.scroll-top {
   height: 44px;
   border-radius: 50%;
   background-color: var(--vt-glass-strong);
+  background-image: var(--vt-glass-sheen);
   border: 1px solid var(--vt-edge);
   backdrop-filter: var(--vt-glass-blur-sm);
   -webkit-backdrop-filter: var(--vt-glass-blur-sm);
-  box-shadow: var(--vt-shadow-pill), inset 0 1px 0 0 var(--vt-spec-top);
+  box-shadow: var(--vt-shadow-pill), var(--vt-bevel-inset-sm);
   color: var(--vt-ink-secondary);
 }
 
