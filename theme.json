@@ -1,5 +1,5 @@
 {
   "name": "Liquid Glass",
   "author": "crocoBaby",
-  "description": "光学模型参考 ybouane/liquidglass WebGL 着色器：双凸斜面折射、色散边缘、Fresnel 掠射反射、多光源 Blinn-Phong 镜面高光与接触阴影，纯 CSS 分层复现，深浅双色自适应。"
+  "description": "参考 bilalgursen/liquid-glass 重构：浅色柔光网格 / 深色星夜极光背景图上的清透玻璃，可透见背景文字，配内嵌 SVG 边缘折射、Fresnel 边缘光与按压弹簧白光，深浅双色自适应。"
 }
